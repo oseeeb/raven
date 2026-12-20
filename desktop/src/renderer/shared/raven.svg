@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8f72ff"/>
+      <stop offset="1" stop-color="#34198f"/>
+    </linearGradient>
+    <linearGradient id="bird" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1d1836"/>
+      <stop offset="1" stop-color="#06050d"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <circle cx="318" cy="196" r="140" fill="#ffffff" opacity="0.12"/>
+  <path fill="url(#bird)" d="M150 382 L62 458 L100 360
+    C 110 288, 152 226, 224 186
+    C 262 136, 318 112, 364 124
+    C 390 130, 410 144, 424 158
+    Q 456 164, 482 190
+    Q 444 198, 406 206
+    L 400 220 L 388 222 L 394 236 L 378 240 L 382 252
+    C 366 298, 336 334, 292 358
+    C 250 382, 198 392, 150 382 Z"/>
+  <path d="M424 160 Q 450 176, 478 189" fill="none" stroke="#3d3270" stroke-width="5" stroke-linecap="round"/>
+  <path d="M196 262 L 316 318 M182 296 L 292 342 M170 330 L 262 360" fill="none" stroke="#4f3eaa" stroke-width="9" stroke-linecap="round" opacity="0.85"/>
+  <circle cx="372" cy="156" r="11" fill="#ffffff"/>
+  <circle cx="375" cy="155" r="5" fill="#06050d"/>
+</svg>

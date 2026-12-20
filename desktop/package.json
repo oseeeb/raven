@@ -1,0 +1,89 @@
+{
+  "name": "raven-browser",
+  "productName": "Raven",
+  "version": "0.1.0",
+  "description": "Raven - navigateur rapide et privé avec proxy intégré",
+  "author": "Raven",
+  "private": true,
+  "main": "dist/main/main.js",
+  "scripts": {
+    "build:main": "node scripts/build-main.mjs",
+    "build:renderer": "vite build",
+    "build": "npm run typecheck && npm run build:main && npm run build:renderer",
+    "typecheck": "tsc --noEmit -p .",
+    "start": "npm run build && electron .",
+    "icons": "node scripts/make-icons.mjs",
+    "dist:win": "npm run build && env -u TMPDIR USE_SYSTEM_WINE=true electron-builder --win --x64 --publish never",
+    "test:smoke": "npm run build && RAVEN_TEST=1 RAVEN_IGNORE_CERTS=1 RAVEN_TEST_SCRIPT=$PWD/tests/smoke.cjs RAVEN_USER_DATA=$(mktemp -d) xvfb-run -a -s \"-screen 0 1400x900x24\" electron . --no-sandbox",
+    "dist:msi": "bash scripts/build-msi.sh"
+  },
+  "dependencies": {
+    "@ghostery/adblocker-electron": "^2.20.3",
+    "socks": "^2.8.11",
+    "tldts": "^7.5.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "electron": "^45.4.1",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "5.9",
+    "vite": "^8.3.8"
+  },
+  "build": {
+    "appId": "com.raven.browser",
+    "productName": "Raven",
+    "copyright": "Raven",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "!dist/**/*.map",
+      "build/icon.png",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "${productName}-${version}-portable.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Raven",
+      "include": "build/installer.nsh",
+      "installerLanguages": [
+        "fr_FR",
+        "en_US"
+      ],
+      "language": "1036",
+      "artifactName": "${productName}-Setup-${version}.${ext}"
+    },
+    "publish": []
+  }
+}

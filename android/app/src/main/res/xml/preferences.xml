@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+    <PreferenceCategory app:title="@string/general">
+        <ListPreference app:key="search_engine" app:title="@string/search_engine" app:defaultValue="google"
+            app:entries="@array/engine_names" app:entryValues="@array/engine_ids" app:useSimpleSummaryProvider="true" />
+        <EditTextPreference app:key="homepage" app:title="@string/homepage" app:defaultValue="" app:useSimpleSummaryProvider="true" />
+        <ListPreference app:key="theme" app:title="@string/theme" app:defaultValue="system"
+            app:entries="@array/theme_names" app:entryValues="@array/theme_ids" app:useSimpleSummaryProvider="true" />
+        <Preference app:key="default_browser" app:title="@string/default_browser" app:summary="@string/default_browser_text" />
+    </PreferenceCategory>
+    <PreferenceCategory app:title="@string/privacy">
+        <SwitchPreferenceCompat app:key="adblock" app:title="@string/adblock_enable" app:defaultValue="true" />
+        <SwitchPreferenceCompat app:key="block_popups" app:title="@string/block_popups" app:defaultValue="true" />
+        <SwitchPreferenceCompat app:key="third_party_cookies" app:title="@string/block_third_party_cookies" app:defaultValue="true" />
+        <SwitchPreferenceCompat app:key="dnt" app:title="@string/dnt" app:defaultValue="true" />
+        <SwitchPreferenceCompat app:key="javascript" app:title="@string/javascript" app:defaultValue="true" />
+        <SwitchPreferenceCompat app:key="force_dark" app:title="@string/force_dark" app:defaultValue="false" />
+        <Preference app:key="clear_data" app:title="@string/clear_data" />
+    </PreferenceCategory>
+    <PreferenceCategory app:title="@string/about">
+        <Preference app:key="about" app:title="Raven" app:selectable="false" />
+    </PreferenceCategory>
+</PreferenceScreen>

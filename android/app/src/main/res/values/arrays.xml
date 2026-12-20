@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="engine_names" translatable="false">
+        <item>Google</item><item>DuckDuckGo</item><item>Bing</item><item>Qwant</item><item>Startpage</item>
+    </string-array>
+    <string-array name="engine_ids" translatable="false">
+        <item>google</item><item>duckduckgo</item><item>bing</item><item>qwant</item><item>startpage</item>
+    </string-array>
+    <string-array name="theme_ids" translatable="false">
+        <item>system</item><item>light</item><item>dark</item>
+    </string-array>
+    <string-array name="proxy_types" translatable="false">
+        <item>HTTP</item><item>HTTPS</item><item>SOCKS5</item><item>SOCKS4</item>
+    </string-array>
+</resources>

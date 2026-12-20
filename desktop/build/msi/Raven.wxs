@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Installateur MSI de Raven (installation par utilisateur, sans droits administrateur).
+     Compilé avec wixl (msitools) : voir scripts/build-msi.sh -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Raven" Language="1036" Codepage="1252" Version="$(var.Version)"
+           Manufacturer="Raven" UpgradeCode="6F3D2A6E-8B1C-4C7E-9A52-1D0F7C3B9E21">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"
+             Description="Raven - navigateur rapide et privé" Comments="Raven $(var.Version)" Manufacturer="Raven" />
+    <Media Id="1" Cabinet="raven.cab" EmbedCab="yes" />
+    <Property Id="ALLUSERS" Value="2" />
+    <Property Id="MSIINSTALLPERUSER" Value="1" />
+    <Property Id="ARPPRODUCTICON" Value="RavenIcon" />
+    <Icon Id="RavenIcon" SourceFile="$(var.IconFile)" />
+
+    <Upgrade Id="6F3D2A6E-8B1C-4C7E-9A52-1D0F7C3B9E21">
+      <UpgradeVersion Minimum="0.0.0" Maximum="$(var.Version)" IncludeMinimum="yes" IncludeMaximum="no" Property="OLDERVERSIONFOUND" />
+    </Upgrade>
+    <InstallExecuteSequence>
+      <RemoveExistingProducts After="InstallInitialize" />
+    </InstallExecuteSequence>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="ProgramsDir" Name="Programs">
+          <Directory Id="INSTALLDIR" Name="Raven" />
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+      <Directory Id="DesktopFolder" />
+    </Directory>
+
+    <DirectoryRef Id="TARGETDIR">
+      <Component Id="Shortcuts" Guid="9B2E6C41-3D7A-4F0B-8E25-6A1C9D4F7B30">
+        <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="Raven" Target="[INSTALLDIR]Raven.exe" WorkingDirectory="INSTALLDIR" Icon="RavenIcon" />
+        <Shortcut Id="DesktopShortcut" Directory="DesktopFolder" Name="Raven" Target="[INSTALLDIR]Raven.exe" WorkingDirectory="INSTALLDIR" Icon="RavenIcon" />
+        <RegistryValue Root="HKCU" Key="Software\Raven" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+
+      <!-- Enregistrement comme navigateur (Paramètres > Applications par défaut). -->
+      <Component Id="BrowserRegistration" Guid="2C8D5E17-6B4A-4E93-A0F1-7D3B2C9E5A64">
+        <RegistryValue Root="HKCU" Key="Software\Classes\RavenHTML" Type="string" Value="Document HTML Raven" KeyPath="yes" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\RavenHTML\DefaultIcon" Type="string" Value="[INSTALLDIR]Raven.exe,0" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\RavenHTML\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]Raven.exe&quot; &quot;%1&quot;" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\RavenURL" Type="string" Value="Raven URL" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\RavenURL" Name="URL Protocol" Type="string" Value="" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\RavenURL\DefaultIcon" Type="string" Value="[INSTALLDIR]Raven.exe,0" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\RavenURL\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]Raven.exe&quot; &quot;%1&quot;" />
+        <RegistryValue Root="HKCU" Key="Software\Clients\StartMenuInternet\Raven" Type="string" Value="Raven" />
+        <RegistryValue Root="HKCU" Key="Software\Clients\StartMenuInternet\Raven\DefaultIcon" Type="string" Value="[INSTALLDIR]Raven.exe,0" />
+        <RegistryValue Root="HKCU" Key="Software\Clients\StartMenuInternet\Raven\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]Raven.exe&quot;" />
+        <RegistryValue Root="HKCU" Key="Software\Clients\StartMenuInternet\Raven\Capabilities" Name="ApplicationName" Type="string" Value="Raven" />
+        <RegistryValue Root="HKCU" Key="Software\Clients\StartMenuInternet\Raven\Capabilities" Name="ApplicationDescription" Type="string" Value="Navigateur rapide et prive avec proxy integre" />
+        <RegistryValue Root="HKCU" Key="Software\Clients\StartMenuInternet\Raven\Capabilities" Name="ApplicationIcon" Type="string" Value="[INSTALLDIR]Raven.exe,0" />
+        <RegistryValue Root="HKCU" Key="Software\Clients\StartMenuInternet\Raven\Capabilities\FileAssociations" Name=".htm" Type="string" Value="RavenHTML" />
+        <RegistryValue Root="HKCU" Key="Software\Clients\StartMenuInternet\Raven\Capabilities\FileAssociations" Name=".html" Type="string" Value="RavenHTML" />
+        <RegistryValue Root="HKCU" Key="Software\Clients\StartMenuInternet\Raven\Capabilities\FileAssociations" Name=".pdf" Type="string" Value="RavenHTML" />
+        <RegistryValue Root="HKCU" Key="Software\Clients\StartMenuInternet\Raven\Capabilities\URLAssociations" Name="http" Type="string" Value="RavenURL" />
+        <RegistryValue Root="HKCU" Key="Software\Clients\StartMenuInternet\Raven\Capabilities\URLAssociations" Name="https" Type="string" Value="RavenURL" />
+        <RegistryValue Root="HKCU" Key="Software\RegisteredApplications" Name="Raven" Type="string" Value="Software\Clients\StartMenuInternet\Raven\Capabilities" />
+      </Component>
+    </DirectoryRef>
+
+    <Feature Id="Main" Title="Raven" Level="1">
+      <ComponentGroupRef Id="RavenFiles" />
+      <ComponentRef Id="Shortcuts" />
+      <ComponentRef Id="BrowserRegistration" />
+    </Feature>
+  </Product>
+</Wix>

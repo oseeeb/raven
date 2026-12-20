@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Un navigateur doit pouvoir ouvrir les sites HTTP ; le pont SOCKS local écoute sur 127.0.0.1. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

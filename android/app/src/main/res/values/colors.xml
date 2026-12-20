@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="accent">#6B4DFF</color>
+    <color name="accent_soft">#1F6B4DFF</color>
+    <color name="bg">#FFFFFF</color>
+    <color name="toolbar">#F3F4F8</color>
+    <color name="field">#E6E8EF</color>
+    <color name="text">#1B1E2B</color>
+    <color name="text_muted">#5E6478</color>
+    <color name="ok">#138A4A</color>
+    <color name="warn">#B45F00</color>
+    <color name="danger">#C62F3B</color>
+    <color name="private_bg">#25163F</color>
+    <color name="private_field">#352256</color>
+</resources>
