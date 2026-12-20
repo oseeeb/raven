@@ -103,6 +103,10 @@ jobs:
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > raven-release.jks
             echo "RAVEN_KEYSTORE_FILE=raven-release.jks" >> "$GITHUB_ENV"
+            echo "APK_ARTIFACT=android" >> "$GITHUB_ENV"
+          else
+            # APK signé avec une clé de débogage : jamais publié dans une release.
+            echo "APK_ARTIFACT=android-debug-signed" >> "$GITHUB_ENV"
           fi
       - run: ./gradlew testDebugUnitTest assembleRelease
         env:
@@ -114,7 +118,7 @@ jobs:
           mv app/build/outputs/apk/release/app-release.apk "app/build/outputs/apk/release/Raven-$VERSION.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: android
+          name: ${{ env.APK_ARTIFACT }}
           path: android/app/build/outputs/apk/release/*.apk
 
   release:
@@ -132,4 +136,9 @@ jobs:
           merge-multiple: true
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Raven $GITHUB_REF_NAME" --generate-notes
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Raven $GITHUB_REF_NAME" --generate-notes
+          fi
