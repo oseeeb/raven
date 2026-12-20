@@ -1,6 +1,6 @@
 # Spécifications fonctionnelles — Raven, navigateur pour Windows
 
-> Version 0.3 — 22/11/2026 — Statut : **validé**, MVP en cours
+> Version 0.4 — 20/12/2026 (ajout des groupes d'onglets, EF-26) — v0.3 du 22/11/2026 — Statut : **validé**, MVP en cours
 > v0.2 : la cible passe d'Android à **Windows 10/11**. v0.3 : nom « Raven », décisions de la section 8.
 
 ## 1. Vision produit
@@ -56,6 +56,7 @@ Notation : `EF-xx` = exigence fonctionnelle. Priorité **M** (Must), **S** (Shou
 | EF-23 | Plusieurs fenêtres ; détacher un onglet dans une nouvelle fenêtre. | S |
 | EF-24 | Restauration de la session au redémarrage (option). | S |
 | EF-25 | Épingler un onglet. | C |
+| EF-26 | Groupes d'onglets : créer un groupe depuis un onglet, le nommer, choisir sa couleur, le réduire/développer, ajouter/retirer des onglets, dissocier ou fermer le groupe ; un onglet ouvert depuis un onglet groupé rejoint son groupe ; groupes restaurés avec la session. | S |
 
 ### 3.3 Proxy intégré (fonction phare)
 | ID | Exigence | Prio |

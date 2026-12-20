@@ -50,10 +50,17 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.snackbar.Snackbar
 import org.json.JSONArray
 
+private val COLOR_NAMES = mapOf(
+    "grey" to R.string.color_grey, "blue" to R.string.color_blue, "red" to R.string.color_red,
+    "yellow" to R.string.color_yellow, "green" to R.string.color_green, "pink" to R.string.color_pink,
+    "purple" to R.string.color_purple, "cyan" to R.string.color_cyan, "orange" to R.string.color_orange,
+)
+
 class MainActivity : AppCompatActivity(), TabHost {
     override val activity: Activity get() = this
 
     private val tabs = mutableListOf<BrowserTab>()
+    private val groups = mutableListOf<TabGroup>()
     private var current: BrowserTab? = null
 
     private lateinit var root: View
@@ -228,9 +235,11 @@ class MainActivity : AppCompatActivity(), TabHost {
     }
 
     // ------------------------------------------------------------------ Onglets
-    private fun newTab(url: String?, isPrivate: Boolean, background: Boolean = false): BrowserTab {
+    private fun newTab(url: String?, isPrivate: Boolean, background: Boolean = false, groupId: String? = null): BrowserTab {
         val tab = BrowserTab(this, isPrivate)
-        tabs.add(tab)
+        val gid = groupId?.takeIf { g -> groups.any { it.id == g } }
+        tab.groupId = gid
+        if (gid != null) tabs.add(GroupOrder.insertIndex(tabs.map { it.groupId }, gid), tab) else tabs.add(tab)
         if (url != null) tab.load(inputToUrl(url))
         if (!background || current == null) switchTo(tab) else updateUi()
         if (isPrivate && !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
@@ -239,7 +248,49 @@ class MainActivity : AppCompatActivity(), TabHost {
         return tab
     }
 
-    override fun createTab(url: String?, isPrivate: Boolean, background: Boolean) = newTab(url, isPrivate, background)
+    // Un onglet ouvert depuis un onglet groupé rejoint son groupe.
+    override fun createTab(url: String?, isPrivate: Boolean, background: Boolean, opener: BrowserTab?) =
+        newTab(url, isPrivate, background, opener?.takeIf { it.isPrivate == isPrivate }?.groupId)
+
+    // ------------------------------------------------------------------ Groupes d'onglets
+    private fun group(id: String?) = groups.firstOrNull { it.id == id }
+
+    private fun pruneGroups() {
+        groups.removeAll { g -> tabs.none { it.groupId == g.id } }
+    }
+
+    private fun moveIntoGroup(tab: BrowserTab, groupId: String) {
+        tabs.remove(tab)
+        tabs.add(GroupOrder.insertIndex(tabs.map { it.groupId }, groupId), tab)
+        tab.groupId = groupId
+    }
+
+    private fun createGroup(tab: BrowserTab, title: String): TabGroup {
+        val g = TabGroup(java.util.UUID.randomUUID().toString(), title.trim().take(60), GroupOrder.nextColor(groups.map { it.color }))
+        groups.add(g)
+        tab.groupId = g.id
+        return g
+    }
+
+    private fun removeFromGroup(tab: BrowserTab) {
+        val gid = tab.groupId ?: return
+        tabs.remove(tab)
+        tabs.add(GroupOrder.insertIndex(tabs.map { it.groupId }, gid), tab)
+        tab.groupId = null
+        pruneGroups()
+    }
+
+    private fun askGroupName(initial: String, done: (String) -> Unit) {
+        val input = EditText(this).apply { setText(initial); setHint(R.string.group_name_hint); setSingleLine(); selectAll() }
+        val box = FrameLayout(this).apply { setPadding(56, 16, 56, 0); addView(input) }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.group_rename)
+            .setView(box)
+            .setPositiveButton(R.string.save) { _, _ -> done(input.text.toString().trim().take(60)) }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+        input.requestFocus()
+    }
 
     private fun switchTo(tab: BrowserTab) {
         current?.let { webContainer.removeView(it.webView) }
@@ -254,6 +305,7 @@ class MainActivity : AppCompatActivity(), TabHost {
         val idx = tabs.indexOf(tab)
         if (idx < 0) return
         tabs.removeAt(idx)
+        pruneGroups()
         if (tab == current) {
             current = null
             webContainer.removeView(tab.webView)
@@ -292,13 +344,31 @@ class MainActivity : AppCompatActivity(), TabHost {
     }
 
     private fun saveSession() {
-        val urls = tabs.filter { !it.isPrivate && !it.isHome && it.url.startsWith("http") }.map { it.url }
-        Prefs.sp.edit { putString("session", JSONArray(urls).toString()) }
+        val saved = tabs.filter { !it.isPrivate && !it.isHome && it.url.startsWith("http") }
+        val tabsJson = JSONArray(saved.map { t -> org.json.JSONObject().put("url", t.url).putOpt("group", t.groupId) })
+        val used = saved.mapNotNull { it.groupId }.toSet()
+        val groupsJson = JSONArray(groups.filter { it.id in used }.map { it.toJson() })
+        Prefs.sp.edit {
+            putString("session", tabsJson.toString())
+            putString("session_groups", groupsJson.toString())
+        }
     }
 
     private fun restoreSession() {
+        runCatching {
+            val g = JSONArray(Prefs.sp.getString("session_groups", "[]"))
+            for (i in 0 until g.length()) groups.add(TabGroup.fromJson(g.getJSONObject(i)))
+        }
         val arr = runCatching { JSONArray(Prefs.sp.getString("session", "[]")) }.getOrNull() ?: return
-        for (i in 0 until arr.length()) newTab(arr.getString(i), false, background = i > 0)
+        for (i in 0 until arr.length()) {
+            // Ancien format (v0.1) : simple liste d'URL.
+            val o = arr.optJSONObject(i)
+            val url = o?.optString("url") ?: arr.getString(i)
+            val gid = o?.optString("group")?.ifEmpty { null }
+            val tab = newTab(url, false, background = i > 0)
+            if (gid != null && group(gid) != null) tab.groupId = gid
+        }
+        pruneGroups()
     }
 
     // ------------------------------------------------------------------ État de l'interface
@@ -357,7 +427,8 @@ class MainActivity : AppCompatActivity(), TabHost {
             (findViewById<ImageButton>(it)).imageTintList = ColorStateList.valueOf(text)
         }
         tabCount.setTextColor(text)
-        tabCount.background.setTint(text)
+        // Le compteur prend la couleur du groupe de l'onglet affiché.
+        tabCount.background.setTint(group(current?.groupId)?.colorInt ?: text)
     }
 
     private fun fillHome(tab: BrowserTab) {
@@ -478,34 +549,86 @@ class MainActivity : AppCompatActivity(), TabHost {
         val dialog = BottomSheetDialog(this)
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 16, 0, 16) }
         val list = RecyclerView(this).apply { layoutManager = LinearLayoutManager(this@MainActivity) }
-        list.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-            override fun getItemCount() = tabs.size
+        var rows: List<Pair<String?, Int>> = emptyList()
+        lateinit var refresh: () -> Unit
+        val adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            override fun getItemCount() = rows.size
             override fun onCreateViewHolder(parent: ViewGroup, type: Int) =
                 object : RecyclerView.ViewHolder(layoutInflater.inflate(R.layout.item_row, parent, false)) {}
 
             override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {
-                val t = tabs[pos]
+                val (gid, index) = rows[pos]
                 val v = h.itemView
-                v.findViewById<TextView>(R.id.title).text = if (t.isHome) getString(if (t.isPrivate) R.string.private_title else R.string.new_tab) else t.title.ifEmpty { t.url }
-                v.findViewById<TextView>(R.id.subtitle).text = if (t.isHome) "" else t.url
+                val title = v.findViewById<TextView>(R.id.title)
+                val subtitle = v.findViewById<TextView>(R.id.subtitle)
                 val icon = v.findViewById<ImageView>(R.id.icon)
+                val a1 = v.findViewById<ImageButton>(R.id.action1)
+                val a2 = v.findViewById<ImageButton>(R.id.action2)
+                v.findViewById<TextView>(R.id.extra).text = ""
+                if (index < 0) {
+                    // En-tête de groupe
+                    val g = group(gid)!!
+                    val count = tabs.count { it.groupId == g.id }
+                    title.text = g.title.ifEmpty { getString(R.string.group_unnamed) }
+                    title.setTypeface(null, android.graphics.Typeface.BOLD)
+                    v.setPadding(16, 0, 4, 0)
+                    subtitle.text = resources.getQuantityString(R.plurals.group_tabs, count, count) +
+                        " · " + getString(if (g.collapsed) R.string.group_expand else R.string.group_collapse)
+                    icon.setImageResource(if (g.collapsed) R.drawable.ic_forward else R.drawable.ic_down)
+                    icon.imageTintList = ColorStateList.valueOf(g.colorInt)
+                    v.setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(g.colorInt, 0x2E))
+                    v.setOnClickListener { g.collapsed = !g.collapsed; refresh() }
+                    v.setOnLongClickListener { groupMenu(g, v, refresh, dialog); true }
+                    a1.isVisible = true
+                    a1.setImageResource(R.drawable.ic_add)
+                    a1.contentDescription = getString(R.string.group_new_tab)
+                    a1.setOnClickListener {
+                        g.collapsed = false
+                        newTab(null, tabs.first { it.groupId == g.id }.isPrivate, groupId = g.id)
+                        dialog.dismiss()
+                    }
+                    a2.isVisible = true
+                    a2.setImageResource(R.drawable.ic_menu)
+                    a2.contentDescription = getString(R.string.menu)
+                    a2.setOnClickListener { groupMenu(g, a2, refresh, dialog) }
+                    return
+                }
+                val t = tabs[index]
+                val g = group(t.groupId)
+                title.setTypeface(null, android.graphics.Typeface.NORMAL)
+                title.text = if (t.isHome) getString(if (t.isPrivate) R.string.private_title else R.string.new_tab) else t.title.ifEmpty { t.url }
+                subtitle.text = if (t.isHome) "" else t.url
                 if (t.favicon != null && !t.isPrivate) {
                     icon.setImageBitmap(t.favicon); icon.imageTintList = null
-                } else icon.setImageResource(if (t.isPrivate) R.drawable.ic_mask else R.drawable.ic_globe)
-                v.isSelected = t == current
-                v.setBackgroundColor(if (t == current) ContextCompat.getColor(this@MainActivity, R.color.accent_soft) else 0)
-                v.findViewById<ImageButton>(R.id.action1).apply {
-                    isVisible = true
-                    setImageResource(R.drawable.ic_close)
-                    contentDescription = getString(R.string.close)
-                    setOnClickListener {
-                        closeTab(t)
-                        if (tabs.isEmpty()) dialog.dismiss() else notifyDataSetChanged()
-                    }
+                } else {
+                    icon.setImageResource(if (t.isPrivate) R.drawable.ic_mask else R.drawable.ic_globe)
+                    icon.imageTintList = ColorStateList.valueOf(ContextCompat.getColor(this@MainActivity, R.color.text_muted))
                 }
+                v.setPadding(if (g != null) 40 else 16, 0, 4, 0)
+                v.setBackgroundColor(if (t == current) ContextCompat.getColor(this@MainActivity, R.color.accent_soft) else 0)
+                a1.isVisible = true
+                a1.setImageResource(R.drawable.ic_close)
+                a1.contentDescription = getString(R.string.close)
+                a1.setOnClickListener {
+                    closeTab(t)
+                    if (tabs.isEmpty()) dialog.dismiss() else refresh()
+                }
+                a2.isVisible = true
+                a2.setImageResource(R.drawable.ic_menu)
+                a2.contentDescription = getString(R.string.menu)
+                a2.setOnClickListener { tabMenu(t, a2, refresh) }
+                v.setOnLongClickListener { tabMenu(t, v, refresh); true }
                 v.setOnClickListener { switchTo(t); dialog.dismiss() }
             }
         }
+        refresh = {
+            pruneGroups()
+            rows = GroupOrder.rows(tabs.map { it.groupId }) { id -> group(id)?.collapsed == true }
+            adapter.notifyDataSetChanged()
+            updateUi()
+        }
+        list.adapter = adapter
+        refresh()
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(24, 0, 24, 8) }
         fun button(text: Int, action: () -> Unit) = com.google.android.material.button.MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
             setText(text); setOnClickListener { action(); dialog.dismiss() }
@@ -515,10 +638,71 @@ class MainActivity : AppCompatActivity(), TabHost {
         actions.addView(button(R.string.close_all_tabs) {
             tabs.toList().forEach { closeTab(it) }
         }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = 16 })
-        box.addView(actions)
+        box.addView(android.widget.HorizontalScrollView(this).apply { addView(actions) })
         box.addView(list)
         dialog.setContentView(box)
+        dialog.setOnDismissListener { saveSession() }
         dialog.show()
+    }
+
+    /** Menu d'un onglet dans le sélecteur : groupes et fermeture. */
+    private fun tabMenu(t: BrowserTab, anchor: View, refresh: () -> Unit) {
+        val menu = PopupMenu(this, anchor)
+        menu.menu.add(0, 1, 0, R.string.group_new)
+        val others = groups.filter { it.id != t.groupId && tabs.firstOrNull { x -> x.groupId == it.id }?.isPrivate == t.isPrivate }
+        if (others.isNotEmpty()) {
+            val sub = menu.menu.addSubMenu(0, 2, 0, R.string.group_add_to)
+            others.forEachIndexed { i, g -> sub.add(1, 100 + i, i, g.title.ifEmpty { getString(R.string.group_unnamed) }) }
+        }
+        if (t.groupId != null) menu.menu.add(0, 3, 0, R.string.group_remove)
+        menu.menu.add(0, 4, 0, R.string.close)
+        menu.setOnMenuItemClickListener { item ->
+            when {
+                item.itemId == 1 -> askGroupName("") { name ->
+                    if (t.groupId != null) removeFromGroup(t) // l'onglet sort de son groupe actuel, puis en crée un
+                    createGroup(t, name); refresh()
+                }
+                item.itemId == 3 -> { removeFromGroup(t); refresh() }
+                item.itemId == 4 -> { closeTab(t); refresh() }
+                item.itemId >= 100 -> { moveIntoGroup(t, others[item.itemId - 100].id); refresh() }
+            }
+            true
+        }
+        menu.show()
+    }
+
+    /** Menu d'un groupe : renommer, couleur, nouvel onglet, dissocier, fermer. */
+    private fun groupMenu(g: TabGroup, anchor: View, refresh: () -> Unit, dialog: BottomSheetDialog) {
+        val menu = PopupMenu(this, anchor)
+        menu.menu.add(0, 1, 0, R.string.group_rename)
+        val colors = menu.menu.addSubMenu(0, 2, 0, R.string.group_color)
+        GROUP_COLORS.keys.forEachIndexed { i, c ->
+            colors.add(1, 100 + i, i, getString(COLOR_NAMES.getValue(c)))
+                .apply { isCheckable = true; isChecked = g.color == c }
+        }
+        menu.menu.add(0, 3, 0, if (g.collapsed) R.string.group_expand else R.string.group_collapse)
+        menu.menu.add(0, 4, 0, R.string.group_new_tab)
+        menu.menu.add(0, 5, 0, R.string.group_ungroup)
+        menu.menu.add(0, 6, 0, R.string.group_close)
+        menu.setOnMenuItemClickListener { item ->
+            when {
+                item.itemId == 1 -> askGroupName(g.title) { g.title = it; refresh() }
+                item.itemId == 3 -> { g.collapsed = !g.collapsed; refresh() }
+                item.itemId == 4 -> {
+                    g.collapsed = false
+                    newTab(null, tabs.first { it.groupId == g.id }.isPrivate, groupId = g.id)
+                    dialog.dismiss()
+                }
+                item.itemId == 5 -> { tabs.filter { it.groupId == g.id }.forEach { it.groupId = null }; refresh() }
+                item.itemId == 6 -> {
+                    tabs.filter { it.groupId == g.id }.forEach { closeTab(it) }
+                    if (tabs.isEmpty()) dialog.dismiss() else refresh()
+                }
+                item.itemId >= 100 -> { g.color = GROUP_COLORS.keys.elementAt(item.itemId - 100); refresh() }
+            }
+            true
+        }
+        menu.show()
     }
 
     private fun showProxyPanel() {
@@ -612,7 +796,7 @@ class MainActivity : AppCompatActivity(), TabHost {
     override fun showLinkMenu(tab: BrowserTab, link: String?, image: String?) {
         val items = mutableListOf<Pair<Int, () -> Unit>>()
         if (link != null) {
-            items += R.string.open_in_new_tab to { newTab(link, tab.isPrivate, background = true); Unit }
+            items += R.string.open_in_new_tab to { newTab(link, tab.isPrivate, background = true, groupId = tab.groupId); Unit }
             items += R.string.open_in_private_tab to { newTab(link, true); Unit }
             items += R.string.copy_link to {
                 (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("url", link))

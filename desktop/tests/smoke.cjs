@@ -326,6 +326,62 @@ module.exports = async function run(raven) {
     win().reopenClosed();
     await sleep(500);
     check('rouvrir l’onglet fermé', win().tabs.length === count + 1);
+
+    // ---------------------------------------------------------------- Groupes d'onglets
+    raven.store.update((s) => (s.theme = 'light'));
+    const w = win();
+    while (w.tabs.length < 4) w.addTab({ url: local + '/', active: false });
+    await sleep(1500);
+    const ids = w.tabs.map((t) => t.id);
+    const g = w.createGroup([ids[0], ids[2]], 'Travail', 'blue');
+    const inGroup = () => w.tabs.map((t) => t.groupId === g.id);
+    check('groupe créé, onglets rendus contigus', g && JSON.stringify(inGroup().slice(0, 3)) === '[true,true,false]', JSON.stringify(inGroup()));
+    const child = w.addTab({ url: local + '/', after: w.tabs[1], active: false });
+    check('un onglet ouvert depuis un onglet groupé rejoint le groupe', child.groupId === g.id && w.tabs.indexOf(child) === 2);
+    const g2 = w.createGroup([w.tabs[w.tabs.length - 1].id]);
+    check('deuxième groupe : couleur différente attribuée', g2 && g2.color !== g.color, g2 && g2.color);
+    w.activate(w.tabs[0].id);
+    await sleep(800);
+    const chips = await chromeJs("[...document.querySelectorAll('.group-chip')].map(c => c.textContent)");
+    check('étiquettes de groupe affichées dans la barre d’onglets', chips.length === 2 && chips[0] === 'Travail', JSON.stringify(chips));
+    await shot('16-tab-groups');
+
+    w.toggleGroup(g.id);
+    await sleep(500);
+    check('réduction du groupe affiché : bascule sur un onglet hors du groupe', w.group(g.id).collapsed && w.active().groupId !== g.id);
+    const visibleTabs = await chromeJs("document.querySelectorAll('.tab').length");
+    check('groupe réduit : ses onglets sont masqués', visibleTabs === w.tabs.length - 3, `${visibleTabs} onglets visibles`);
+    await shot('17-group-collapsed');
+    w.activate(w.tabs[0].id);
+    check('activer un onglet d’un groupe réduit le développe', !w.group(g.id).collapsed);
+
+    w.renameGroup(g.id, '  Recherches  ');
+    w.setGroupColor(g.id, 'green');
+    check('renommer et changer la couleur', w.group(g.id).title === 'Recherches' && w.group(g.id).color === 'green');
+
+    w.removeFromGroup(child.id);
+    check('retirer un onglet du groupe (il sort à droite du groupe)', child.groupId === undefined && w.tabs.indexOf(child) === 2);
+    w.moveTab(w.tabs[0].id, w.tabs.length - 1);
+    check('glisser un onglet hors de son groupe le retire du groupe', w.tabs[w.tabs.length - 1].groupId !== g.id);
+    const anchorTab = w.tabs.find((t) => t.groupId === g.id);
+    const extra = w.addTab({ url: local + '/', after: anchorTab, active: false });
+    w.moveTab(child.id, w.tabs.indexOf(anchorTab) + 1);
+    const ci = w.tabs.indexOf(child);
+    check('glisser un onglet entre deux onglets d’un groupe l’y ajoute', child.groupId === g.id && w.tabs[ci - 1].groupId === g.id && w.tabs[ci + 1] === extra);
+
+    await sleep(1500);
+    const saved = raven.store.get().lastSession[0];
+    check('groupes enregistrés dans la session', saved && saved.groups.some((x) => x.title === 'Recherches') && saved.tabs.some((x) => x.group === g.id), JSON.stringify(saved && saved.groups.map((x) => x.title)));
+
+    w.ungroup(g2.id);
+    w.scheduleState();
+    await sleep(300);
+    check('dissocier un groupe', !w.group(g2.id) && w.tabs.every((t) => t.groupId !== g2.id));
+    const tabsBefore2 = w.tabs.length;
+    const members = w.tabs.filter((t) => t.groupId === g.id).length;
+    w.closeGroup(g.id);
+    await sleep(800);
+    check('fermer un groupe ferme ses onglets', w.tabs.length === tabsBefore2 - members && !w.group(g.id), `${tabsBefore2} → ${w.tabs.length}`);
   } catch (e) {
     check('scénario', false, e && e.stack);
   } finally {

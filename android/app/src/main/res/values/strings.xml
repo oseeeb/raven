@@ -125,4 +125,29 @@
     <string name="password">Password</string>
     <string name="version" formatted="true">Version %s</string>
     <string-array name="theme_names"><item>System</item><item>Light</item><item>Dark</item></string-array>
+    <string name="group_new">Add to new group</string>
+    <string name="group_add_to">Add to group</string>
+    <string name="group_remove">Remove from group</string>
+    <string name="group_rename">Name the group</string>
+    <string name="group_name_hint">Group name (optional)</string>
+    <string name="group_color">Color</string>
+    <string name="group_collapse">Tap to collapse</string>
+    <string name="group_expand">Tap to expand</string>
+    <string name="group_new_tab">New tab in group</string>
+    <string name="group_ungroup">Ungroup</string>
+    <string name="group_close">Close group</string>
+    <string name="group_unnamed">Unnamed group</string>
+    <string name="color_grey">Grey</string>
+    <string name="color_blue">Blue</string>
+    <string name="color_red">Red</string>
+    <string name="color_yellow">Yellow</string>
+    <string name="color_green">Green</string>
+    <string name="color_pink">Pink</string>
+    <string name="color_purple">Purple</string>
+    <string name="color_cyan">Cyan</string>
+    <string name="color_orange">Orange</string>
+    <plurals name="group_tabs">
+        <item quantity="one">%d tab</item>
+        <item quantity="other">%d tabs</item>
+    </plurals>
 </resources>

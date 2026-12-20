@@ -44,6 +44,22 @@ export type SearchEngineId = 'google' | 'duckduckgo' | 'bing' | 'qwant' | 'start
 export type Lang = 'fr' | 'en';
 export type PermissionDecision = 'allow' | 'deny';
 
+export const GROUP_COLORS = ['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'] as const;
+export type GroupColor = (typeof GROUP_COLORS)[number];
+
+export interface TabGroup {
+  id: string;
+  title: string;
+  color: GroupColor;
+  collapsed: boolean;
+}
+
+/** Fenêtre sauvegardée pour la restauration de session. */
+export interface SessionWindow {
+  tabs: { url: string; group?: string }[];
+  groups: TabGroup[];
+}
+
 export interface Settings {
   lang: 'auto' | Lang;
   theme: 'system' | 'light' | 'dark';
@@ -63,7 +79,7 @@ export interface Settings {
   popupAllow: string[];
   stats: { blockedTotal: number };
   firstRun: boolean;
-  lastSession: string[][];
+  lastSession: SessionWindow[];
 }
 
 /** Paramètres exposés aux interfaces (les serveurs sont exposés sans secrets). */
@@ -87,6 +103,7 @@ export interface TabState {
   blocked: number;
   zoom: number;
   bookmarked: boolean;
+  groupId?: string;
 }
 
 export interface Infobar {
@@ -109,6 +126,7 @@ export interface BookmarkNode {
 export interface WindowState {
   private: boolean;
   tabs: TabState[];
+  groups: TabGroup[];
   activeId: number;
   fullscreen: boolean;
   infobars: Infobar[];

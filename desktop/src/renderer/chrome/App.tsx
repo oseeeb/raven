@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { call, useRavenEvent, useTranslator, hostOf } from '../shared/api';
 import * as I from '../shared/icons';
 import logoUrl from '../shared/raven.svg';
-import type { BookmarkNode, ProxyServerView, Suggestion, TabState, WindowState } from '../../shared/types';
+import type { BookmarkNode, GroupColor, ProxyServerView, Suggestion, TabGroup, TabState, WindowState } from '../../shared/types';
 import type { I18nKey } from '../../shared/i18n';
 
 type T = (k: I18nKey, vars?: Record<string, string | number>) => string;
@@ -146,8 +146,102 @@ export default function App() {
 }
 
 // ============================================================================ Onglets
+export const GROUP_HEX: Record<GroupColor, string> = {
+  grey: '#5f6368',
+  blue: '#1a73e8',
+  red: '#d93025',
+  yellow: '#f9ab00',
+  green: '#1e8e3e',
+  pink: '#d01884',
+  purple: '#9334e6',
+  cyan: '#007b83',
+  orange: '#fa903e',
+};
+const DARK_TEXT = new Set<GroupColor>(['yellow', 'orange']);
+
 function TabStrip({ st, t }: { st: WindowState; t: T }) {
   const [dragId, setDragId] = useState<number | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  useRavenEvent((e, p) => {
+    if (e === 'edit-group') setEditing(p as string);
+  });
+  const groups = new Map(st.groups.map((g) => [g.id, g]));
+  const items: React.ReactNode[] = [];
+  st.tabs.forEach((tab, i) => {
+    const g = tab.groupId ? groups.get(tab.groupId) : undefined;
+    if (g && st.tabs[i - 1]?.groupId !== g.id) {
+      const count = st.tabs.filter((x) => x.groupId === g.id).length;
+      items.push(
+        <GroupChip
+          key={`g-${g.id}`}
+          group={g}
+          count={count}
+          editing={editing === g.id}
+          t={t}
+          onDone={() => setEditing(null)}
+          onEdit={() => setEditing(g.id)}
+          onDragOver={(e) => {
+            if (dragId === null) return;
+            e.preventDefault();
+            if (dragId !== tab.id) void call('tab.move', dragId, i);
+          }}
+        />,
+      );
+    }
+    if (g?.collapsed) return;
+    items.push(
+      <div
+        key={tab.id}
+        role="tab"
+        aria-selected={tab.id === st.activeId}
+        className={`tab ${tab.id === st.activeId ? 'active' : ''} ${dragId === tab.id ? 'dragging' : ''} ${g ? 'grouped' : ''}`}
+        style={g ? ({ '--group': GROUP_HEX[g.color] } as React.CSSProperties) : undefined}
+        title={g ? `${tab.title}\n${g.title || t('groupUnnamed')}` : tab.title}
+        draggable
+        onDragStart={(e) => {
+          setDragId(tab.id);
+          e.dataTransfer.effectAllowed = 'move';
+        }}
+        onDragEnd={() => setDragId(null)}
+        onDragOver={(e) => {
+          if (dragId === null) return;
+          e.preventDefault();
+          if (dragId !== tab.id) void call('tab.move', dragId, i);
+        }}
+        onMouseDown={(e) => {
+          if (e.button === 0) void call('tab.activate', tab.id);
+        }}
+        onAuxClick={(e) => {
+          if (e.button === 1) void call('tab.close', tab.id);
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          void call('tab.menu', tab.id, e.clientX, e.clientY);
+        }}
+      >
+        <TabIcon tab={tab} />
+        <span className="tab-title">{tab.title}</span>
+        {(tab.audible || tab.muted) && (
+          <button
+            className="tab-audio"
+            title={tab.muted ? t('unmuteTab') : t('muteTab')}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={() => call('tab.mute', tab.id)}
+          >
+            {tab.muted ? <I.IconMute size={14} /> : <I.IconVolume size={14} />}
+          </button>
+        )}
+        <button
+          className="tab-close"
+          title={`${t('closeTab')} (Ctrl+W)`}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={() => call('tab.close', tab.id)}
+        >
+          <I.IconClose size={13} />
+        </button>
+      </div>,
+    );
+  });
   return (
     <div className="strip">
       {st.private && (
@@ -156,62 +250,89 @@ function TabStrip({ st, t }: { st: WindowState; t: T }) {
         </div>
       )}
       <div className="tabs" role="tablist">
-        {st.tabs.map((tab, i) => (
-          <div
-            key={tab.id}
-            role="tab"
-            aria-selected={tab.id === st.activeId}
-            className={`tab ${tab.id === st.activeId ? 'active' : ''} ${dragId === tab.id ? 'dragging' : ''}`}
-            title={tab.title}
-            draggable
-            onDragStart={(e) => {
-              setDragId(tab.id);
-              e.dataTransfer.effectAllowed = 'move';
-            }}
-            onDragEnd={() => setDragId(null)}
-            onDragOver={(e) => {
-              if (dragId === null) return;
-              e.preventDefault();
-              if (dragId !== tab.id) void call('tab.move', dragId, i);
-            }}
-            onMouseDown={(e) => {
-              if (e.button === 0) void call('tab.activate', tab.id);
-            }}
-            onAuxClick={(e) => {
-              if (e.button === 1) void call('tab.close', tab.id);
-            }}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              void call('tab.menu', tab.id, e.clientX, e.clientY);
-            }}
-          >
-            <TabIcon tab={tab} />
-            <span className="tab-title">{tab.title}</span>
-            {(tab.audible || tab.muted) && (
-              <button
-                className="tab-audio"
-                title={tab.muted ? t('unmuteTab') : t('muteTab')}
-                onMouseDown={(e) => e.stopPropagation()}
-                onClick={() => call('tab.mute', tab.id)}
-              >
-                {tab.muted ? <I.IconMute size={14} /> : <I.IconVolume size={14} />}
-              </button>
-            )}
-            <button
-              className="tab-close"
-              title={`${t('closeTab')} (Ctrl+W)`}
-              onMouseDown={(e) => e.stopPropagation()}
-              onClick={() => call('tab.close', tab.id)}
-            >
-              <I.IconClose size={13} />
-            </button>
-          </div>
-        ))}
+        {items}
         <button className="icon-btn newtab" title={`${t('newTab')} (Ctrl+T)`} onClick={() => call('tab.new')}>
           <I.IconPlus />
         </button>
       </div>
       <div className="drag-space" />
+    </div>
+  );
+}
+
+/** Étiquette d'un groupe : clic = réduire/développer, double-clic = renommer, clic droit = menu. */
+function GroupChip({
+  group,
+  count,
+  editing,
+  t,
+  onDone,
+  onEdit,
+  onDragOver,
+}: {
+  group: TabGroup;
+  count: number;
+  editing: boolean;
+  t: T;
+  onDone: () => void;
+  onEdit: () => void;
+  onDragOver: (e: React.DragEvent) => void;
+}) {
+  const [value, setValue] = useState(group.title);
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (editing) {
+      setValue(group.title);
+      setTimeout(() => (inputRef.current?.focus(), inputRef.current?.select()), 20);
+    }
+  }, [editing]);
+  const style = { background: GROUP_HEX[group.color], color: DARK_TEXT.has(group.color) ? '#202124' : '#fff' };
+  const label = group.title;
+  const commit = () => {
+    void call('group.rename', group.id, value);
+    onDone();
+  };
+  return (
+    <div
+      className={`group-chip ${group.collapsed ? 'collapsed' : ''} ${label ? '' : 'empty'}`}
+      style={{ '--group': GROUP_HEX[group.color] } as React.CSSProperties}
+      onDragOver={onDragOver}
+    >
+      {editing ? (
+        <input
+          ref={inputRef}
+          className="group-input"
+          style={style}
+          value={value}
+          placeholder={t('groupNamePlaceholder')}
+          aria-label={t('groupRename')}
+          onChange={(e) => setValue(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commit();
+            if (e.key === 'Escape') onDone();
+          }}
+        />
+      ) : (
+        <button
+          className="group-label"
+          style={style}
+          title={`${group.title || t('groupUnnamed')} — ${t('groupTabs', { n: count })}\n${group.collapsed ? t('groupExpand') : t('groupCollapse')}`}
+          aria-expanded={!group.collapsed}
+          onClick={() => call('group.toggle', group.id)}
+          onDoubleClick={(e) => {
+            e.preventDefault();
+            onEdit();
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            void call('group.menu', group.id, e.clientX, e.clientY);
+          }}
+        >
+          {label}
+          {group.collapsed && <span className="group-count">{count}</span>}
+        </button>
+      )}
     </div>
   );
 }

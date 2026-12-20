@@ -47,6 +47,10 @@ class SettingsStore extends EventEmitter {
         proxy: { ...d.proxy, ...raw.proxy },
         downloads: { ...d.downloads, ...raw.downloads },
         stats: { ...d.stats, ...raw.stats },
+        // Ancien format de session (v0.1) : une liste d'URL par fenêtre.
+        lastSession: Array.isArray(raw.lastSession)
+          ? raw.lastSession.map((w: unknown) => (Array.isArray(w) ? { tabs: w.map((url: string) => ({ url })), groups: [] } : w))
+          : [],
       };
     } catch {
       this.data = defaults();

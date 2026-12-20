@@ -1,7 +1,7 @@
 {
   "name": "raven-browser",
   "productName": "Raven",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Raven - navigateur rapide et privé avec proxy intégré",
   "author": "Raven",
   "private": true,

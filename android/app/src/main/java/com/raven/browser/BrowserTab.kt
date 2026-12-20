@@ -49,7 +49,7 @@ const val PRIVATE_PROFILE = "raven-private"
 interface TabHost {
     val activity: Activity
     fun onTabUpdated(tab: BrowserTab)
-    fun createTab(url: String?, isPrivate: Boolean, background: Boolean): BrowserTab
+    fun createTab(url: String?, isPrivate: Boolean, background: Boolean, opener: BrowserTab? = null): BrowserTab
     fun onPopupBlocked(tab: BrowserTab, url: String)
     fun onProxyError(tab: BrowserTab)
     fun onDownload(tab: BrowserTab, url: String, userAgent: String, disposition: String?, mime: String?)
@@ -74,6 +74,8 @@ class BrowserTab(private val host: TabHost, val isPrivate: Boolean) {
     var progress = 100
     var isHome = true
     var desktopMode = false
+    /** Groupe d'onglets auquel appartient l'onglet. */
+    var groupId: String? = null
     @Volatile var blocked = 0
     @Volatile private var pageHost = ""
     private var webRtcGuard: ScriptHandler? = null
@@ -285,7 +287,7 @@ class BrowserTab(private val host: TabHost, val isPrivate: Boolean) {
                 resultMsg.sendToTarget()
                 return true
             }
-            val tab = host.createTab(null, isPrivate, false)
+            val tab = host.createTab(null, isPrivate, false, this@BrowserTab)
             transport.webView = tab.webView
             resultMsg.sendToTarget()
             tab.isHome = false

@@ -124,4 +124,29 @@
     <string name="password">Mot de passe</string>
     <string name="version" formatted="true">Version %s</string>
     <string-array name="theme_names"><item>Système</item><item>Clair</item><item>Sombre</item></string-array>
+    <string name="group_new">Ajouter à un nouveau groupe</string>
+    <string name="group_add_to">Ajouter au groupe</string>
+    <string name="group_remove">Retirer du groupe</string>
+    <string name="group_rename">Nommer le groupe</string>
+    <string name="group_name_hint">Nom du groupe (optionnel)</string>
+    <string name="group_color">Couleur</string>
+    <string name="group_collapse">Toucher pour réduire</string>
+    <string name="group_expand">Toucher pour développer</string>
+    <string name="group_new_tab">Nouvel onglet dans le groupe</string>
+    <string name="group_ungroup">Dissocier le groupe</string>
+    <string name="group_close">Fermer le groupe</string>
+    <string name="group_unnamed">Groupe sans nom</string>
+    <string name="color_grey">Gris</string>
+    <string name="color_blue">Bleu</string>
+    <string name="color_red">Rouge</string>
+    <string name="color_yellow">Jaune</string>
+    <string name="color_green">Vert</string>
+    <string name="color_pink">Rose</string>
+    <string name="color_purple">Violet</string>
+    <string name="color_cyan">Cyan</string>
+    <string name="color_orange">Orange</string>
+    <plurals name="group_tabs">
+        <item quantity="one">%d onglet</item>
+        <item quantity="other">%d onglets</item>
+    </plurals>
 </resources>

@@ -14,6 +14,7 @@ import {
   type WebPreferences,
 } from 'electron';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { store } from './store';
 import * as db from './db';
 import { getSession, wipePrivateSession, RENDERER_DIR } from './sessions';
@@ -21,7 +22,8 @@ import { proxyManager } from './proxy';
 import { networkFilter } from './network';
 import { downloads } from './downloads';
 import { translate, resolveLang, inputToUrl, SEARCH_ENGINES, type I18nKey } from '../shared/i18n';
-import type { Infobar, Lang, SecurityState, TabState, WindowState, ChromeLayout } from '../shared/types';
+import { GROUP_COLORS } from '../shared/types';
+import type { Infobar, Lang, SecurityState, TabState, WindowState, ChromeLayout, TabGroup, GroupColor, SessionWindow } from '../shared/types';
 
 const PRELOAD_DIR = path.join(__dirname, '..', 'preload');
 export const ICON_PATH = path.join(__dirname, '..', '..', 'build', 'icon.png');
@@ -74,6 +76,8 @@ export class Tab {
   private visitId: number | null = null;
   errorFor: string | null = null;
   certError = false;
+  /** Groupe d'onglets auquel appartient l'onglet. */
+  groupId?: string;
   /** URL passée automatiquement en HTTPS : en cas d'échec, on réessaie en HTTP. */
   httpsUpgrade: string | null = null;
 
@@ -132,6 +136,7 @@ export class Tab {
       blocked: this.blocked,
       zoom: Math.round(this.wc.getZoomFactor() * 100),
       bookmarked: /^https?:/.test(url) && !!db.findBookmark(url),
+      groupId: this.groupId,
     };
   }
 
@@ -285,6 +290,7 @@ export class BrowserWindowCtl {
   readonly chrome: WebContentsView;
   readonly isPrivate: boolean;
   tabs: Tab[] = [];
+  groups: TabGroup[] = [];
   activeId = -1;
   private closed: { url: string; index: number }[] = [];
   private infobars: (Infobar & { resolve?: (action: string) => void })[] = [];
@@ -294,7 +300,7 @@ export class BrowserWindowCtl {
   private stateTimer: NodeJS.Timeout | null = null;
   private infobarSeq = 0;
 
-  constructor(opts: { private?: boolean; urls?: string[]; adopt?: Tab } = {}) {
+  constructor(opts: { private?: boolean; urls?: string[]; adopt?: Tab; session?: SessionWindow } = {}) {
     this.isPrivate = !!opts.private;
     const c = overlayColors(this.isPrivate);
     const focused = BrowserWindow.getFocusedWindow();
@@ -359,7 +365,16 @@ export class BrowserWindowCtl {
     lastFocused = this;
 
     if (opts.adopt) this.adoptTab(opts.adopt);
-    else {
+    else if (opts.session?.tabs.length) {
+      // Restauration : on recrée les groupes puis les onglets dans leur ordre.
+      const known = new Set(opts.session.groups.map((g) => g.id));
+      this.groups = opts.session.groups.map((g) => ({ ...g }));
+      opts.session.tabs.forEach((t, i) => {
+        const tab = this.addTab({ url: t.url, active: i === 0 });
+        if (t.group && known.has(t.group)) tab.groupId = t.group;
+      });
+      if (opts.urls) opts.urls.forEach((u) => this.addTab({ url: u }));
+    } else {
       const urls = opts.urls?.length ? opts.urls : [NEW_TAB];
       urls.forEach((u, i) => this.addTab({ url: u, active: i === 0 }));
     }
@@ -374,8 +389,17 @@ export class BrowserWindowCtl {
     return this.tabs.find((t) => t.id === id);
   }
 
-  addTab(opts: { url?: string; active?: boolean; after?: Tab; index?: number; viewOptions?: Electron.WebContentsViewConstructorOptions }): Tab {
+  addTab(opts: {
+    url?: string;
+    active?: boolean;
+    after?: Tab;
+    index?: number;
+    groupId?: string;
+    viewOptions?: Electron.WebContentsViewConstructorOptions;
+  }): Tab {
     const tab = new Tab(this, opts.viewOptions);
+    // Un onglet ouvert depuis un onglet groupé rejoint son groupe (comme Chrome).
+    tab.groupId = opts.groupId ?? opts.after?.groupId;
     let index = this.tabs.length;
     if (opts.index !== undefined) index = opts.index;
     else if (opts.after) {
@@ -394,6 +418,7 @@ export class BrowserWindowCtl {
   /** Accueille un onglet venant d'une autre fenêtre. */
   adoptTab(tab: Tab) {
     tab.win = this;
+    tab.groupId = undefined;
     this.tabs.push(tab);
     tab.wc.removeAllListeners('before-input-event');
     tab.wc.on('before-input-event', (e, input) => {
@@ -448,6 +473,8 @@ export class BrowserWindowCtl {
       if (this.find.active) prev.wc.stopFindInPage('clearSelection');
     }
     this.activeId = id;
+    const g = this.group(tab.groupId);
+    if (g?.collapsed) g.collapsed = false;
     this.find = { active: false, matches: 0, current: 0 };
     this.win.contentView.addChildView(tab.view, 0);
     this.layout();
@@ -487,8 +514,154 @@ export class BrowserWindowCtl {
     if (!tab) return;
     this.tabs.splice(this.tabs.indexOf(tab), 1);
     this.tabs.splice(Math.max(0, Math.min(index, this.tabs.length)), 0, tab);
+    this.normalizeGroup(tab);
     this.scheduleState();
     this.persistSessionSoon();
+  }
+
+  // ------------------------------------------------------------------ Groupes d'onglets
+  group(id: string | undefined): TabGroup | undefined {
+    return id ? this.groups.find((g) => g.id === id) : undefined;
+  }
+
+  /** Après un déplacement : l'onglet rejoint le groupe qui l'entoure, ou quitte le sien s'il en est sorti. */
+  private normalizeGroup(tab: Tab) {
+    const i = this.tabs.indexOf(tab);
+    const left = this.tabs[i - 1]?.groupId;
+    const right = this.tabs[i + 1]?.groupId;
+    if (left && left === right) tab.groupId = left;
+    else if (tab.groupId && left !== tab.groupId && right !== tab.groupId) tab.groupId = undefined;
+  }
+
+  /** Place l'onglet juste après le dernier onglet du groupe (les groupes restent contigus). */
+  private moveIntoGroupBlock(tab: Tab, groupId: string) {
+    this.tabs.splice(this.tabs.indexOf(tab), 1);
+    let last = -1;
+    this.tabs.forEach((t, i) => t.groupId === groupId && (last = i));
+    this.tabs.splice(last >= 0 ? last + 1 : this.tabs.length, 0, tab);
+    tab.groupId = groupId;
+  }
+
+  createGroup(tabIds: number[], title = '', color?: GroupColor): TabGroup | undefined {
+    const tabs = tabIds.map((id) => this.tab(id)).filter((t): t is Tab => !!t);
+    if (!tabs.length) return undefined;
+    const used = new Set(this.groups.map((g) => g.color));
+    const g: TabGroup = {
+      id: crypto.randomUUID(),
+      title,
+      color: color ?? GROUP_COLORS.find((c) => !used.has(c)) ?? GROUP_COLORS[this.groups.length % GROUP_COLORS.length],
+      collapsed: false,
+    };
+    this.groups.push(g);
+    // Le groupe prend la place du premier onglet sélectionné.
+    const anchor = Math.min(...tabs.map((t) => this.tabs.indexOf(t)));
+    tabs.forEach((t) => this.tabs.splice(this.tabs.indexOf(t), 1));
+    this.tabs.splice(Math.min(anchor, this.tabs.length), 0, ...tabs);
+    tabs.forEach((t) => (t.groupId = g.id));
+    this.scheduleState();
+    this.persistSessionSoon();
+    return g;
+  }
+
+  addToGroup(tabId: number, groupId: string) {
+    const tab = this.tab(tabId);
+    if (!tab || !this.group(groupId)) return;
+    this.moveIntoGroupBlock(tab, groupId);
+    this.scheduleState();
+    this.persistSessionSoon();
+  }
+
+  removeFromGroup(tabId: number) {
+    const tab = this.tab(tabId);
+    if (!tab?.groupId) return;
+    const gid = tab.groupId;
+    // L'onglet sort à droite du groupe.
+    this.tabs.splice(this.tabs.indexOf(tab), 1);
+    let last = -1;
+    this.tabs.forEach((t, i) => t.groupId === gid && (last = i));
+    this.tabs.splice(last + 1, 0, tab);
+    tab.groupId = undefined;
+    this.scheduleState();
+    this.persistSessionSoon();
+  }
+
+  renameGroup(id: string, title: string) {
+    const g = this.group(id);
+    if (!g) return;
+    g.title = title.trim().slice(0, 60);
+    this.scheduleState();
+    this.persistSessionSoon();
+  }
+
+  setGroupColor(id: string, color: GroupColor) {
+    const g = this.group(id);
+    if (!g || !GROUP_COLORS.includes(color)) return;
+    g.color = color;
+    this.scheduleState();
+    this.persistSessionSoon();
+  }
+
+  toggleGroup(id: string) {
+    const g = this.group(id);
+    if (!g) return;
+    if (!g.collapsed && this.active()?.groupId === id) {
+      // On ne peut pas masquer l'onglet affiché : on passe au premier onglet hors du groupe.
+      const outside = this.tabs.find((t) => t.groupId !== id);
+      if (!outside) return;
+      g.collapsed = true;
+      this.activate(outside.id);
+    } else g.collapsed = !g.collapsed;
+    this.scheduleState();
+    this.persistSessionSoon();
+  }
+
+  ungroup(id: string) {
+    for (const t of this.tabs) if (t.groupId === id) t.groupId = undefined;
+    this.groups = this.groups.filter((g) => g.id !== id);
+    this.scheduleState();
+    this.persistSessionSoon();
+  }
+
+  closeGroup(id: string) {
+    const ids = this.tabs.filter((t) => t.groupId === id).map((t) => t.id);
+    if (ids.length === this.tabs.length) this.addTab({ url: NEW_TAB });
+    ids.forEach((tid) => this.closeTab(tid));
+  }
+
+  newTabInGroup(id: string) {
+    const members = this.tabs.filter((t) => t.groupId === id);
+    if (!members.length) return;
+    const g = this.group(id);
+    if (g) g.collapsed = false;
+    this.addTab({ url: NEW_TAB, index: this.tabs.indexOf(members[members.length - 1]) + 1, groupId: id });
+  }
+
+  /** Supprime les groupes devenus vides. */
+  private pruneGroups() {
+    this.groups = this.groups.filter((g) => this.tabs.some((t) => t.groupId === g.id));
+  }
+
+  showGroupMenu(id: string, x: number, y: number) {
+    const g = this.group(id);
+    if (!g) return;
+    const tpl: MenuItemConstructorOptions[] = [
+      { label: t('groupRename'), click: () => this.sendChrome('edit-group', id) },
+      {
+        label: t('groupColor'),
+        submenu: GROUP_COLORS.map((c) => ({
+          label: t(`color_${c}` as I18nKey),
+          type: 'radio' as const,
+          checked: g.color === c,
+          click: () => this.setGroupColor(id, c),
+        })),
+      },
+      { label: g.collapsed ? t('groupExpand') : t('groupCollapse'), click: () => this.toggleGroup(id) },
+      { type: 'separator' },
+      { label: t('groupNewTab'), click: () => this.newTabInGroup(id) },
+      { label: t('groupUngroup'), click: () => this.ungroup(id) },
+      { label: t('groupClose'), click: () => this.closeGroup(id) },
+    ];
+    Menu.buildFromTemplate(tpl).popup({ window: this.win, x: Math.round(x), y: Math.round(y) });
   }
 
   cycleTab(delta: number) {
@@ -748,6 +921,25 @@ export class BrowserWindowCtl {
       { label: tab.wc.isAudioMuted() ? t('unmuteTab') : t('muteTab'), click: () => this.toggleMute(id) },
       { label: t('moveToNewWindow'), enabled: this.tabs.length > 1, click: () => this.moveTabToNewWindow(id) },
       { type: 'separator' },
+      {
+        label: t('groupNew'),
+        click: () => {
+          const g = this.createGroup([id]);
+          if (g) this.sendChrome('edit-group', g.id);
+        },
+      },
+      ...(this.groups.some((g) => g.id !== tab.groupId)
+        ? [
+            {
+              label: t('groupAddTo'),
+              submenu: this.groups
+                .filter((g) => g.id !== tab.groupId)
+                .map((g) => ({ label: g.title || t('groupUnnamed'), click: () => this.addToGroup(id, g.id) })),
+            },
+          ]
+        : []),
+      ...(tab.groupId ? [{ label: t('groupRemove'), click: () => this.removeFromGroup(id) }] : []),
+      { type: 'separator' },
       { label: t('closeTab'), click: () => this.closeTab(id) },
       { label: t('closeOtherTabs'), enabled: this.tabs.length > 1, click: () => this.closeOtherTabs(id) },
       { label: t('reopenClosedTab'), enabled: this.closed.length > 0, click: () => this.reopenClosed() },
@@ -782,6 +974,7 @@ export class BrowserWindowCtl {
     return {
       private: this.isPrivate,
       tabs: this.tabs.map((tab) => tab.state()),
+      groups: this.groups.map((g) => ({ ...g })),
       activeId: this.activeId,
       fullscreen: this.fullscreen,
       infobars: this.infobars.filter((ib) => ib.tabId === undefined || ib.tabId === this.activeId).map(({ resolve: _r, ...ib }) => ib),
@@ -803,6 +996,7 @@ export class BrowserWindowCtl {
 
   sendState() {
     if (this.win.isDestroyed()) return;
+    this.pruneGroups();
     const c = overlayColors(this.isPrivate);
     try {
       this.win.setTitleBarOverlay({ color: c.color, symbolColor: c.symbolColor, height: 38 });
@@ -830,7 +1024,13 @@ function persistSessionDebounced() {
 export function persistSession(force = false) {
   const normal = [...windows].filter((w) => !w.isPrivate && !w.win.isDestroyed());
   if (!normal.length && !force) return;
-  const data = normal.map((w) => w.tabs.map((tab) => tab.displayUrl()).filter((u) => /^(https?|raven):/.test(u)));
+  const data: SessionWindow[] = normal.map((w) => {
+    const tabs = w.tabs
+      .map((tab) => ({ url: tab.displayUrl(), group: tab.groupId }))
+      .filter((t) => /^(https?|raven):/.test(t.url));
+    const used = new Set(tabs.map((t) => t.group));
+    return { tabs, groups: w.groups.filter((g) => used.has(g.id)).map((g) => ({ ...g })) };
+  });
   if (data.length) store.update((s) => (s.lastSession = data), false);
 }
 

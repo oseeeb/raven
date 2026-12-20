@@ -106,7 +106,7 @@ if (!app.requestSingleInstanceLock()) {
     const s = store.get();
     const extra = urlsFromArgv(process.argv);
     if (s.startup === 'restore' && s.lastSession.length) {
-      s.lastSession.forEach((urls, i) => new BrowserWindowCtl({ urls: i === 0 ? [...urls, ...extra] : urls }));
+      s.lastSession.forEach((session, i) => new BrowserWindowCtl({ session, urls: i === 0 ? extra : undefined }));
     } else {
       const start = s.startup === 'homepage' ? s.homepage : 'raven://newtab/';
       new BrowserWindowCtl({ urls: extra.length ? extra : [start] });
@@ -117,8 +117,11 @@ if (!app.requestSingleInstanceLock()) {
     }
     // Scénario de test automatisé exécuté dans le processus principal.
     if (process.env.RAVEN_TEST && process.env.RAVEN_TEST_SCRIPT) {
-      const run = createRequire(__filename)(process.env.RAVEN_TEST_SCRIPT) as (raven: unknown) => Promise<number>;
-      run((globalThis as unknown as { __raven: unknown }).__raven)
+      Promise.resolve()
+        .then(() => {
+          const run = createRequire(__filename)(process.env.RAVEN_TEST_SCRIPT!) as (raven: unknown) => Promise<number>;
+          return run((globalThis as unknown as { __raven: unknown }).__raven);
+        })
         .catch((e) => (console.error(e), 1))
         .then((code) => app.exit(code));
     }
